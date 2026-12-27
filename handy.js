@@ -26,7 +26,7 @@ function Handy(root, raum, kennung) {
     const weg = st && Date.now() - zuletzt > 9000;
     const abg = st && (ab[st.qid] || st.got?.includes(ich));
     const s = !st || weg ? 'warte' + online : ich < 0 ? 'wahl' + wahl + JSON.stringify(st.teams.map(t => [t[0], !!t[3]]))
-      : [st.ph, st.qid, st.buzz, st.lock.includes(ich), !!abg, st.schritt, st.teams[ich][0]].join('|');
+      : [st.final && st.ph === 'count' ? 'run' : st.ph, st.qid, st.buzz, st.lock.includes(ich), !!abg, st.schritt, st.teams[ich][0]].join('|');
     if (s === schluessel) { const p = $('.pkt'); if (p && ich >= 0) p.textContent = st.teams[ich][1]; return; }
     schluessel = s;
     clearInterval(tickt);
@@ -37,6 +37,7 @@ function Handy(root, raum, kennung) {
       return;
     }
     if (ich < 0) return teamwahl();
+    if (st.final && ['count', 'run'].includes(st.ph)) return st.lock.includes(ich) ? gross('Diesmal nicht dabei', 'Feuert die anderen an!') : abg ? gross('Im Ziel!', 'Schaut auf den Beamer.') : rennen();
     const mein = st.rang?.find(r => r.t === ich);
     switch (st.ph) {
       case 'open': return st.lock.includes(ich) ? gross('Gesperrt', 'Diesmal sind die anderen dran.') : buzzer();
@@ -47,22 +48,35 @@ function Handy(root, raum, kennung) {
       case 'count': return gross('Achtung …', 'Finger bereit!');
       case 'zeigen': return gross('Gut merken!', 'Schaut auf den Beamer.');
       case 'setzen': return abg ? gross('Einsatz steht', 'Er bleibt geheim bis zum Schluss.') : setzen();
-      case 'folge': return st.lock.includes(ich) ? raus() : gross('Gut merken!', 'Die Farben leuchten auf dem Beamer.');
-      case 'runde': return st.lock.includes(ich) ? raus() : gross('Ihr seid noch dabei!', 'Gleich geht es weiter.');
-      case 'run': if (st.final && st.lock.includes(ich)) return raus(); return abg ? gross('Abgegeben', 'Wartet auf die anderen Teams.') : spiel();
+      case 'run': return abg ? gross('Abgegeben', 'Wartet auf die anderen Teams.') : spiel();
       case 'result': if (st.final && mein) return gross(mein.plus > 0 ? `+${mein.plus} Punkte` : mein.plus < 0 ? `−${-mein.plus} Punkte` : 'Keine Änderung', `${esc(mein.text)}. Ihr habt jetzt ${st.teams[ich][1]} Punkte.`); return gross(mein?.plus ? `+${mein.plus} Punkte` : 'Vorbei', mein ? `Platz ${mein.platz}: ${esc(mein.text)}` : 'Von euch kam keine Antwort an.');
       case 'end': return gross('Danke fürs Mitspielen!', 'Schaut auf den Beamer.');
       default: return gross('Verbunden', 'Sobald eine Frage läuft, erscheint hier euer Buzzer.');
     }
   }
 
-  const raus = () => gross('Ausgeschieden', 'Feuert die anderen an!');
   function setzen() {
-    const max = Math.max(MINDEST, st.teams[ich][1]);
-    huelle(`<form><h2>Euer geheimer Einsatz</h2><p>Zwischen 0 und ${max} Punkten</p><input id="tipp" inputmode="numeric" autocomplete="off" value="${Math.round(max / 20) * 10}" aria-label="Einsatz">
-      <div class="drei"><button type="button" data-e="0">Nichts</button><button type="button" data-e="${Math.round(max / 20) * 10}">Hälfte</button><button type="button" data-e="${max}">Alles</button></div><p class="hinweis" role="status"></p><button class="haupt">Einsatz abgeben</button></form>`);
+    const max = Math.max(0, st.teams[ich][1]), halb = Math.floor(max / 2);
+    if (!max) { huelle('<h2>Ihr habt noch keine Punkte</h2><p>Setzen könnt ihr deshalb nichts. Beim Rennen fahrt ihr trotzdem mit.</p><button class="haupt">Mitfahren</button>'); $('.haupt').onclick = () => abgeben(0); return; }
+    huelle(`<form><h2>Euer geheimer Einsatz</h2><p>Zwischen 0 und ${max} Punkten</p><input id="tipp" inputmode="numeric" autocomplete="off" value="${halb}" aria-label="Einsatz">
+      <div class="drei"><button type="button" data-e="0">Nichts</button><button type="button" data-e="${halb}">Hälfte</button><button type="button" data-e="${max}">Alles</button></div><p class="hinweis" role="status"></p><button class="haupt">Einsatz abgeben</button></form>`);
     root.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { $('input').value = b.dataset.e; });
     senden($('form'), () => { const t = $('input').value.trim(), v = +t; /^\d+$/.test(t) && v <= max ? abgeben(v) : $('.hinweis').textContent = `Bitte eine ganze Zahl von 0 bis ${max}.`; });
+  }
+
+  function rennen() {
+    const qid = st.qid;
+    if (lauf?.qid !== qid) {
+      const start = performance.now() + (st.ph === 'count' ? st.rest : st.rest - st.dauer);
+      lauf = { qid, fahrt: Fahrt(st.d.kurs, start, st.d.s[ich], FARBEN[ich][1], w => an('wert', { t: ich, qid, wert: w }, 0),
+        zeit => { ab[qid] = 1; const m = () => an('wert', { t: ich, qid, wert: [RENNEN.laenge, 1], fertig: true, zeit }); m(); setTimeout(m, 700); setTimeout(male, 600); }) };
+    }
+    const F = lauf.fahrt;
+    huelle('<div class="strecke"><canvas></canvas><button aria-label="Nach links lenken">◀</button><button aria-label="Nach rechts lenken">▶</button></div>');
+    const c = $('canvas');
+    root.querySelectorAll('.strecke button').forEach((b, i) => { b.onpointerdown = e => { e.preventDefault(); F.lenke(i ? 1 : -1); }; });
+    const bild = () => { if (!c.isConnected || lauf?.fahrt !== F) return; requestAnimationFrame(bild); F.schritt(); F.male(c, st.d?.platz?.[ich]); };
+    bild();
   }
 
   // Per Klick und Enter statt per Formularversand, denn manche eingebetteten Ansichten sperren den.
@@ -99,14 +113,7 @@ function Handy(root, raum, kennung) {
     const d = st.d, qid = st.qid;
     if (lauf?.qid !== qid) lauf = { qid, start: performance.now() - (st.dauer - st.rest), taps: 0, wahl: [] };
     const L = lauf;
-    if (st.typ === 'folge') {
-      huelle(`<p class="punkte" aria-live="polite"></p><div class="pads tippt">${PADS.map((p, i) => `<button data-p="${i}" style="--p:${p[1]}" aria-label="${p[0]}">${p[2]}</button>`).join('')}</div><div class="zwei klein2"><button class="zurueck">Letzte löschen</button><button class="haupt">Abgeben</button></div>`);
-      const zeige = () => { $('.punkte').innerHTML = Array.from({ length: d.anzahl }, (_, i) => { const p = PADS[L.wahl[i]]; return `<i ${p ? `style="background:${p[1]}"` : ''}>${p ? p[2] : ''}</i>`; }).join(''); $('.haupt').disabled = L.wahl.length !== d.anzahl; };
-      root.querySelectorAll('[data-p]').forEach(b => b.onpointerdown = e => { e.preventDefault(); if (L.wahl.length < d.anzahl) { L.wahl.push(+b.dataset.p); navigator.vibrate?.(20); zeige(); } });
-      $('.zurueck').onclick = () => { L.wahl.pop(); zeige(); };
-      $('.haupt').onclick = () => abgeben(L.wahl);
-      zeige();
-    } else if (st.typ === 'schaetzen') {
+    if (st.typ === 'schaetzen') {
       huelle(`<form><h2>${esc(d.frage)}</h2><label for="tipp">Euer Tipp in ${esc(d.einheit)}</label><input id="tipp" inputmode="decimal" autocomplete="off" placeholder="0"><p class="hinweis" role="status"></p><button class="haupt">Tipp abgeben</button></form>`);
       senden($('form'), () => {
         const v = parseFloat($('input').value.replace(/[.\s](?=\d{3}(\D|$))/g, '').replace(',', '.'));
@@ -149,16 +156,29 @@ function Leitung(root, raum, key) {
   let m = null, sitzung, zuletzt = 0, bild = '';
   root.className = 'leitung';
   const netz = Netz(raum, 'm-' + key, x => { if (x.h === sitzung && x.n <= m.n) return; sitzung = x.h; m = x; zuletzt = Date.now(); male(); }, ok => { if (ok) netz.sende('c', { k: 'hallo' }, 1); });
+  let liste = false;
   const male = () => {
+    if (liste) return;
     const weg = !m || Date.now() - zuletzt > 9000;
     const neu = weg ? `<h2>Verbinde mit dem Spiel …</h2><p>Ist die Spielwand am Beamer geöffnet?</p>`
       : `<p>${esc(m.ort)}</p><h2>${esc(m.titel)}</h2>${m.frage ? `<p>${esc(m.frage)}</p>` : ''}${m.loesung ? `<div class="loesung"><small>Lösung, nur für dich</small>${esc(m.loesung)}</div>` : ''}${m.dran ? `<p class="dran">${esc(m.dran)}</p>` : ''}
-        <div class="knoepfe">${m.knoepfe.map(([id, t, a]) => `<button data-a="${esc(id)}" class="${esc(a || '')}">${esc(t)}</button>`).join('')}</div>
-        ${m.wand ? `<div class="miniwand">${KATEGORIEN.map(k => `<b>${esc(k.name)}</b>`).join('')}${PUNKTE.map((p, r) => KATEGORIEN.map((k, c) => `<button data-a="feld:${c}-${r}" ${m.wand.includes(c + '-' + r) ? 'disabled' : ''} style="background:${k.farbe}">${p}</button>`).join('')).join('')}</div>` : ''}`;
+        <div class="knoepfe">${m.knoepfe.map(([id, t, a]) => `<button data-a="${esc(id)}" class="${esc(a || '')}" ${SYMBOLE[id] ? `aria-label="${esc(t)}"` : ''}>${SYMBOLE[id] || esc(t)}</button>`).join('')}</div>
+        ${m.wand ? `<div class="miniwand">${KATEGORIEN.map(k => `<b>${esc(k.name)}</b>`).join('')}${PUNKTE.map((p, r) => KATEGORIEN.map((k, c) => `<button data-a="feld:${c}-${r}" ${m.wand.includes(c + '-' + r) ? 'disabled' : ''} style="background:${k.farbe}">${p}</button>`).join('')).join('')}</div>` : ''}<button class="zart alle">Alle Fragen und Lösungen</button>`;
     if (neu === bild) return;
     bild = root.innerHTML = neu;
+    const alle = root.querySelector('.alle'); if (alle) alle.onclick = () => { liste = true; Fragenliste(root, () => { liste = false; bild = ''; root.className = 'leitung'; male(); }); };
     root.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { navigator.vibrate?.(30); netz.sende('c', { k: 'taste', key, a: b.dataset.a, bei: m.stand }, 1); });
   };
   navigator.wakeLock?.request('screen').catch(() => {});
   setInterval(male, 3000); male();
+}
+
+// Alle Fragen mit Lösungen, nur für das Handy der Spielleitung.
+function Fragenliste(app, zurueck) {
+  app.className = 'liste';
+  app.innerHTML = `<button class="zart">Zurück</button><h1>Alle Fragen und Lösungen</h1>${KATEGORIEN.map(k => `<h2 style="--k:${k.farbe}">${k.name}</h2>${k.felder.map((f, i) => {
+    const l = f.song ? `${f.song[0]}, ${f.song[1]} (${f.song[2]})` : f.songs ? f.songs.map(s => `${s[0]}, ${s[1]} (${s[2]})`).join(' → ') : f.liste ? f.liste.map(x => x.join(', ')).join(' → ') : f.saetze ? '' : f.dabei ? f.dabei.join(', ') : f.einheit ? `${zahl(f.antwort)} ${f.einheit}` : f.antwort || TYPEN[f.typ][1];
+    return `<article><b>${PUNKTE[i]}</b><div><h3>${esc(f.titel || TYPEN[f.typ][0])}</h3>${f.frage ? `<p>${esc(f.frage)} ${f.bild || ''}</p>` : ''}${f.hinweise ? `<ol>${f.hinweise.map(h => `<li>${esc(h)}</li>`).join('')}</ol>` : ''}${f.saetze ? `<ol>${f.saetze.map(s => `<li>${esc(s[0])} <strong>${s[1] ? 'Wahr' : 'Falsch'}</strong>. ${esc(s[2] || '')}</li>`).join('')}</ol>` : ''}${l ? `<p><strong>${esc(l)}</strong></p>` : ''}</div></article>`;
+}).join('')}`).join('')}`;
+  app.querySelector('button').onclick = zurueck; scrollTo(0, 0);
 }

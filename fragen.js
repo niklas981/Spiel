@@ -2,10 +2,7 @@
 // Typen mit Buzzer:      quiz, hinweise, pixel, song, melodie
 // Songs: Titel, Interpret, Jahr, Hörprobe (iTunes). Fehlt die Hörprobe, sucht der Beamer sie selbst.
 // Typen für alle Teams:  schaetzen, wahrfalsch, sortieren, merken, sprint, stoppuhr
-// Finalrunde: Länge der Farbfolge und Tempo (Millisekunden pro Farbe) je Runde.
-const FINALE = { typ: 'folge', titel: 'Farbfolge', runden: [[4, 800], [5, 750], [6, 700], [7, 650], [8, 600], [9, 550], [10, 500], [12, 450]] };
-const PADS = [['Rot', '#e5383b', '▲'], ['Blau', '#2f86e6', '●'], ['Gelb', '#ffc83d', '■'], ['Grün', '#3cb86a', '★']];
-const MINDEST = 50; // So viel darf im Finale jedes Team setzen, auch mit weniger Punkten.
+const FINALE = { typ: 'rennen', titel: 'Das große Rennen' };
 const PUNKTE = [20, 40, 60, 80, 100];
 const KATEGORIEN = [
   { name: 'Sport', farbe: '#ff6b45', felder: [

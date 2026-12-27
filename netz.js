@@ -7,6 +7,13 @@ const FARBEN = [['Rot', '#d92f3a'], ['Blau', '#1f6fd0'], ['Gelb', '#f0b400'], ['
 const DUNKEL = '#2a0718';
 const schrift = i => i === 2 || i === 4 ? DUNKEL : '#fff';
 
+const SYMBOLE = {
+  korrigieren: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/><path d="M14.500 6l3.500 3.500"/></svg>',
+  aufbau: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-width="3.4" stroke-linecap="butt" stroke-dasharray="3.6 3.4686"/><circle cx="12" cy="12" r="6.6"/><circle cx="12" cy="12" r="2.4"/></svg>',
+};
+// Teamhandys bekommen weder die Spielwand noch die Lösungen zu sehen.
+const KLEIN = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const zufall = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
 const merke = {
