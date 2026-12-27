@@ -4,7 +4,7 @@ const RENNEN = { runden: 2, dauer: 150, breite: 6, rand: 10.5, vmax: 27, gas: 11
 
 // Mittellinie in Metern (x nach rechts, z nach vorn), ein Punkt pro Meter.
 const STRECKE = (() => {
-  const P = [[-30, 52], [10, 50], [50, 52], [88, 44], [100, 14], [90, -28], [62, -50], [36, -34], [12, -16], [-12, -30], [-36, -52], [-68, -52], [-80, -28], [-62, -6], [-72, 14], [-97, 28], [-94, 48], [-66, 54]];
+  const P = [[-34, 50], [0, 49], [34, 50], [70, 56], [98, 46], [98, 20], [72, 6], [64, -16], [88, -34], [84, -56], [50, -58], [10, -52], [-30, -52], [-64, -60], [-98, -52], [-104, -26], [-76, -12], [-62, 8], [-82, 26], [-97, 42], [-84, 58], [-60, 54]]; // rund um den Forggenhof
   const n = P.length, q = [], len = [0], s = [];
   for (let i = 0; i < n; i++) { const [a, b, c, d] = [-1, 0, 1, 2].map(k => P[(i + k + n) % n]); for (let u = 0; u < 1; u += 1 / 80) q.push([0, 1].map(k => .5 * (2 * b[k] + (c[k] - a[k]) * u + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * u * u + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * u ** 3))); }
   for (let i = 1; i <= q.length; i++) { const a = q[i - 1], b = q[i % q.length]; len.push(len[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }

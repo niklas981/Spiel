@@ -44,7 +44,7 @@ function Szene(T, halter, kurs, art, autos) {
     for (let y = 0; y < AH; y++) for (let a = 0; a < AB; a++) { const nx = (h(a - 1, y) - h(a + 1, y)) * .9, ny = (h(a, y + 1) - h(a, y - 1)) * .9, l = Math.hypot(nx, ny, 1); d.data.set([(nx / l * .5 + .5) * 255, (ny / l * .5 + .5) * 255, (1 / l * .5 + .5) * 255, 255], (y * AB + a) * 4); }
     x.putImageData(d, 0, 0);
   }, false);
-  const rasen = bild(512, 512, x => { x.fillStyle = '#5f8d3a'; x.fillRect(0, 0, 512, 512); for (let i = 0; i < 26000; i++) { const h = 78 + zuf() * 34, l = 22 + zuf() * 22; x.fillStyle = `hsla(${h},45%,${l}%,.5)`; x.fillRect(zuf() * 512, zuf() * 512, 1 + zuf() * 1.5, 2 + zuf() * 5); } });
+  const rasen = bild(512, 512, x => { x.fillStyle = '#5f8d3a'; x.fillRect(0, 0, 512, 512); for (let i = 0; i < 26000; i++) { const h = 78 + zuf() * 34, l = 22 + zuf() * 22; x.fillStyle = `hsla(${h - 8},36%,${l}%,.5)`; x.fillRect(zuf() * 512, zuf() * 512, 1 + zuf() * 1.5, 2 + zuf() * 5); } });
 
   // ---------- Strecke ----------
   // Band entlang der Mittellinie zwischen zwei Querabständen (und Höhen).
@@ -66,7 +66,7 @@ function Szene(T, halter, kurs, art, autos) {
   for (let i = 0; i < pfosten.count; i++) { const o = ort((i >> 1) * 4, i % 2 ? R + .1 : -R - .1); pfosten.setMatrixAt(i, M.makeTranslation(o.x, .5, o.z)); }
   pfosten.castShadow = true; s.add(pfosten);
   rasen.repeat.set(90, 90);
-  const boden = new T.Mesh(new T.PlaneGeometry(1100, 1100), new T.MeshStandardMaterial({ map: rasen, roughness: 1, normalMap: normalen, normalScale: new T.Vector2(.5, .5) })); boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; s.add(boden);
+  const boden = new T.Mesh(new T.PlaneGeometry(1100, 1100), new T.MeshStandardMaterial({ map: rasen, color: '#dcdcc4', roughness: 1, normalMap: normalen, normalScale: new T.Vector2(.5, .5) })); boden.rotation.x = -Math.PI / 2; boden.receiveShadow = true; s.add(boden);
 
   // Start und Ziel
   const karo = bild(128, 16, x => { for (let i = 0; i < 16; i++) for (const k of [0, 1]) { x.fillStyle = (i + k) % 2 ? '#151515' : '#f4f4f0'; x.fillRect(i * 8, k * 8, 8, 8); } });
@@ -84,16 +84,24 @@ function Szene(T, halter, kurs, art, autos) {
   const gummi = new T.MeshStandardMaterial({ color: '#1b1b1d', roughness: .9 }), weiss = new T.MeshStandardMaterial({ color: '#e9e4da', roughness: .8 });
   for (const [weg, q] of kurs.reifen) { const o = ort(weg, q); for (let k = 0; k < 4; k++) { const m = new T.Mesh(new T.TorusGeometry(.62, .24, 10, 20), k % 2 ? weiss : gummi); m.rotation.x = Math.PI / 2; m.position.set(o.x, .24 + k * .44, o.z); m.castShadow = m.receiveShadow = true; if (beamer) { m.scale.setScalar(1.35); m.position.y *= 1.35; } s.add(m); } }
 
+  baueHaus(T, s, { bild, rasen, normalen, zuf, beamer });
+
   // Bäume, nur mit Abstand zur Strecke, und Berge am Horizont
   { const frei = (x, z, d) => STRECKE.every((p, i) => i % 5 || Math.hypot(p.x - x, p.z - z) > d), orte = [];
-    for (let v = 0; v < 2600 && orte.length < (beamer ? 210 : 260); v++) { const x = (zuf() - .5) * 330, z = (zuf() - .5) * 230; if (frei(x, z, R + 3.5) && !(beamer && z > 62 && Math.abs(x) < 125)) orte.push([x, z, .75 + zuf() * .7]); }
+    for (let v = 0; v < 2600 && orte.length < (beamer ? 210 : 260); v++) { const x = (zuf() - .5) * 330, z = zuf() < .45 ? -62 - zuf() * 60 : (zuf() - .5) * 230, [hx, hz] = imHaus(x, z), nachbar = Math.abs(Math.abs(x) - 88) < 13 && Math.abs(z) < 21; if (!nachbar && !(hx > -24 && hx < 46 && hz > -27 && hz < 32) && frei(x, z, R + 3.5) && !(beamer && z > 62 && Math.abs(x) < 125)) orte.push([x, z, .75 + zuf() * .7]); }
     const stamm = new T.InstancedMesh(new T.CylinderGeometry(.22, .32, 2, 6), new T.MeshStandardMaterial({ color: '#5b4028', roughness: 1 }), orte.length);
-    const nadel = new T.MeshStandardMaterial({ roughness: 1, flatShading: true, envMapIntensity: 0 }), kronen = [[2.3, 3.4, 3], [1.8, 2.9, 4.7], [1.2, 2.4, 6.3]].map(([a, h, y]) => [new T.InstancedMesh(new T.ConeGeometry(a, h, 8), nadel, orte.length), y]);
+    // Tannen: fünf Lagen Zweige, der Rand ist aus der Textur ausgeschnitten
+    const zweig = bild(512, 128, x => { x.clearRect(0, 0, 512, 128); for (let i = 0; i < 1500; i++) { const a = zuf() * 512, y = zuf() * 118, l = 30 + zuf() * 50 + y * .15; x.strokeStyle = `hsl(0,0%,${l}%)`; x.lineWidth = 2; const L = 8 + zuf() * (20 - (a % 32 - 16) ** 2 * .06); for (const q of [-12, 0, 12]) { const X = (a + q + 512) % 512; if (y + L < 128 - Math.abs(X % 32 - 16) * 1.9) { x.beginPath(); x.moveTo(X, y); x.lineTo(X + (zuf() - .5) * 9, y + L); x.stroke(); } } } x.fillStyle = '#4a4a4a'; x.globalCompositeOperation = 'destination-over'; x.fillRect(0, 0, 512, 62); });
+    const nadel = new T.MeshStandardMaterial({ map: zweig, alphaTest: .4, side: T.DoubleSide, roughness: 1, envMapIntensity: .3 }), kronen = [[2.3, 2.6, 2.5], [2, 2.5, 3.7], [1.6, 2.3, 4.9], [1.2, 2.1, 6], [.8, 1.9, 7.1]].map(([a, h, y]) => [new T.InstancedMesh(new T.ConeGeometry(a, h, 12, 1, true), nadel, orte.length), y]);
     const Q = new T.Quaternion(), P = new T.Vector3(), S = new T.Vector3(), F = new T.Color();
-    orte.forEach(([x, z, g], i) => { Q.setFromAxisAngle(new T.Vector3(0, 1, 0), zuf() * 6); S.setScalar(g); stamm.setMatrixAt(i, M.compose(P.set(x, g, z), Q, S)); F.setHSL(.3 + zuf() * .07, .5, .13 + zuf() * .07); for (const [k, y] of kronen) { k.setMatrixAt(i, M.compose(P.set(x, y * g, z), Q, S)); k.setColorAt(i, F); } });
+    orte.forEach(([x, z, g], i) => { Q.setFromAxisAngle(new T.Vector3(0, 1, 0), zuf() * 6); S.setScalar(g); stamm.setMatrixAt(i, M.compose(P.set(x, g, z), Q, S)); F.setHSL(.27 + zuf() * .07, .38, .24 + zuf() * .1); for (const [k, y] of kronen) { k.setMatrixAt(i, M.compose(P.set(x, y * g, z), Q, S)); k.setColorAt(i, F); } });
     for (const m of [stamm, ...kronen.map(k => k[0])]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; s.add(m); }
     if (!beamer) { const fels = new T.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, fog: false });
-      for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, d = 440 + zuf() * 90, h = 60 + zuf() * 75, g = new T.ConeGeometry(105 + zuf() * 70, h, 9, 7), p = g.attributes.position, f = []; for (let k = 0; k < p.count; k++) { const y = p.getY(k); if (y < h / 2 - 1) p.setXYZ(k, p.getX(k) * (.85 + zuf() * .3), y + (zuf() - .5) * 9, p.getZ(k) * (.85 + zuf() * .3)); const c = new T.Color(y > h * .02 ? '#ffffff' : y > -h * .28 ? '#8b98a6' : '#5f7f63').lerp(new T.Color('#a9c9de'), .3); f.push(c.r, c.g, c.b); } g.setAttribute('color', new T.Float32BufferAttribute(f, 3)); const m = new T.Mesh(g, fels); m.position.set(Math.cos(a) * d, h / 2 - 8, Math.sin(a) * d); s.add(m); } }
+      for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, alpen = Math.sin(a) > -.25, d = 440 + zuf() * 90, h = alpen ? 55 + zuf() * 75 : 28 + zuf() * 22, g = new T.ConeGeometry(105 + zuf() * 70, h, 18, 14), p = g.attributes.position, f = []; for (let k = 0; k < p.count; k++) { const y = p.getY(k); if (y < h / 2 - 1) p.setXYZ(k, p.getX(k) * (.85 + zuf() * .3), y + (zuf() - .5) * 7, p.getZ(k) * (.85 + zuf() * .3)); const c = new T.Color(!alpen ? '#3f5e3c' : y > h * (.12 + zuf() * .12) ? '#ffffff' : y > -h * .22 ? '#7f8b98' : '#4f6f57').lerp(new T.Color('#a9c9de'), alpen ? .38 : .18); f.push(c.r, c.g, c.b); } g.setAttribute('color', new T.Float32BufferAttribute(f, 3)); const m = new T.Mesh(g, fels); m.position.set(Math.cos(a) * d, h / 2 - 8, Math.sin(a) * d); s.add(m); }
+      // Forggensee vor den Bergen und Himmel mit Wolken
+      const see = new T.Mesh(new T.CircleGeometry(1, 40), new T.MeshStandardMaterial({ color: '#4f86a8', roughness: .15, metalness: .3, fog: false })); see.scale.set(330, 75, 1); see.rotation.x = -Math.PI / 2; see.position.set(40, .3, 265); s.add(see);
+      const wolken = bild(2048, 512, x => { const g = x.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, '#3f86cf'); g.addColorStop(.75, '#9fcdee'); g.addColorStop(1, '#dcebf3'); x.fillStyle = g; x.fillRect(0, 0, 2048, 512); for (let i = 0; i < 16; i++) { const X = zuf() * 2048, Y = 250 + zuf() * 180, b = 60 + zuf() * 130; for (let k = 0; k < 34; k++) { const r = 12 + zuf() * 30, a = X + (zuf() + zuf() - 1) * b, c = Y - zuf() * 26 * (1 - Math.abs(a - X) / b); for (const o of [-2048, 0, 2048]) { const q = x.createRadialGradient(a + o, c, 0, a + o, c, r); q.addColorStop(0, '#ffffff58'); q.addColorStop(1, '#ffffff00'); x.fillStyle = q; x.fillRect(a + o - r, c - r, r * 2, r * 2); } } } });
+      const dom = new T.Mesh(new T.SphereGeometry(780, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshBasicMaterial({ map: wolken, side: T.BackSide, fog: false, depthWrite: false, toneMapped: false })); dom.position.y = -12; dom.renderOrder = -1; s.add(dom); }
   }
 
   // ---------- Autos ----------
@@ -167,7 +175,7 @@ function Flach(halter, kurs, art, autos) {
     const b = halter.clientWidth, h = halter.clientHeight, eigen = art === 'handy' && liste[0]; if (!b || !h) return;
     c.width = b; c.height = h; x.fillStyle = '#5f8d3a'; x.fillRect(0, 0, b, h); x.translate(b / 2, eigen ? h * .7 : h / 2);
     if (eigen) { const m = b / 32; x.scale(m, m); x.rotate(Math.PI + eigen.w); x.translate(-eigen.x, -eigen.z); } else { const m = Math.min(b / 235, h / 140); x.scale(m, m); }
-    x.lineJoin = 'round'; for (const [f, w] of [['#f3efe6', 14], ['#55555a', 12]]) { x.strokeStyle = f; x.lineWidth = w; x.beginPath(); STRECKE.forEach((p, i) => i ? x.lineTo(p.x, p.z) : x.moveTo(p.x, p.z)); x.closePath(); x.stroke(); }
+    x.fillStyle = '#b5552f'; x.beginPath(); HAUSRISS.forEach(p => x.lineTo(...p)); x.fill(); x.lineJoin = 'round'; for (const [f, w] of [['#f3efe6', 14], ['#55555a', 12]]) { x.strokeStyle = f; x.lineWidth = w; x.beginPath(); STRECKE.forEach((p, i) => i ? x.lineTo(p.x, p.z) : x.moveTo(p.x, p.z)); x.closePath(); x.stroke(); }
     const punkt = (p, r, f) => { x.fillStyle = f; x.beginPath(); x.arc(p.x, p.z, r, 0, 7); x.fill(); };
     kurs.turbo.forEach(([s, q]) => punkt(ort(s, q), 1.8, '#ffc21f')); kurs.reifen.forEach(([s, q]) => punkt(ort(s, q), 1, '#1b1b1d'));
     { const o = ort(2.6); x.save(); x.translate(o.x, o.z); x.rotate(-o.w); x.fillStyle = '#fff'; x.fillRect(-6, -.8, 12, 1.6); x.restore(); }
