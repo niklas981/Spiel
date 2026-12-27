@@ -38,6 +38,7 @@ function Handy(root, raum, kennung) {
     }
     if (ich < 0) return teamwahl();
     if (st.final && ['count', 'run'].includes(st.ph)) return st.lock.includes(ich) ? gross('Diesmal nicht dabei', 'Feuert die anderen an!') : abg ? gross('Im Ziel!', 'Schaut auf den Beamer.') : rennen();
+    if (st.final) ladeDrei(); // schon beim Setzen laden, damit der Start nicht wartet
     const mein = st.rang?.find(r => r.t === ich);
     switch (st.ph) {
       case 'open': return st.lock.includes(ich) ? gross('Gesperrt', 'Diesmal sind die anderen dran.') : buzzer();
@@ -68,14 +69,30 @@ function Handy(root, raum, kennung) {
     const qid = st.qid;
     if (lauf?.qid !== qid) {
       const start = performance.now() + (st.ph === 'count' ? st.rest : st.rest - st.dauer);
-      lauf = { qid, fahrt: Fahrt(st.d.kurs, start, st.d.s[ich], FARBEN[ich][1], w => an('wert', { t: ich, qid, wert: w }, 0),
-        zeit => { ab[qid] = 1; const m = () => an('wert', { t: ich, qid, wert: [RENNEN.laenge, 1], fertig: true, zeit }); m(); setTimeout(m, 700); setTimeout(male, 600); }) };
+      const F = Fahrt(st.d.kurs, start, st.d.s[ich], ich, w => an('wert', { t: ich, qid, wert: w }, 0),
+        zeit => { ab[qid] = 1; const m = () => an('wert', { t: ich, qid, wert: [ZIELWEG, F.x, F.z, F.w, 0], fertig: true, zeit }); m(); setTimeout(m, 700); setTimeout(male, 1200); });
+      lauf = { qid, fahrt: F };
     }
-    const F = lauf.fahrt;
-    huelle('<div class="strecke"><canvas></canvas><button aria-label="Nach links lenken">◀</button><button aria-label="Nach rechts lenken">▶</button></div>');
-    const c = $('canvas');
-    root.querySelectorAll('.strecke button').forEach((b, i) => { b.onpointerdown = e => { e.preventDefault(); F.lenke(i ? 1 : -1); }; });
-    const bild = () => { if (!c.isConnected || lauf?.fahrt !== F) return; requestAnimationFrame(bild); F.schritt(); F.male(c, st.d?.platz?.[ich]); };
+    const F = lauf.fahrt, E = F.eingabe, t = ich;
+    huelle(`<div class="strecke"><div class="leinwand"></div><div class="info"><b class="platz"></b><span class="runde"></span></div><div class="ansage"></div>
+      <div class="pult"><button data-k="links" aria-label="Nach links lenken">◀</button><button data-k="rechts" aria-label="Nach rechts lenken">▶</button><button data-k="rueck" aria-label="Bremsen und rückwärts fahren"><b>R</b><small>zurück</small></button><button data-k="gas" aria-label="Gas geben"><b>GAS</b></button></div></div>`);
+    const halter = $('.leinwand'), platz = $('.platz'), runde = $('.runde'), ansage = $('.ansage');
+    root.querySelectorAll('[data-k]').forEach(b => {
+      const k = b.dataset.k, setze = an => { E[k] = an; b.classList.toggle('an', an); };
+      b.onpointerdown = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} setze(true); };
+      b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => setze(false); b.oncontextmenu = e => e.preventDefault();
+    });
+    let bild3d = null; const weg = () => { bild3d?.weg(); bild3d = null; };
+    Ansicht(halter, st.d.kurs, 'handy', [{ t, farbe: FARBEN[t][1], name: '' }]).then(b => { bild3d = b; if (!halter.isConnected) weg(); });
+    const schreibe = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+    const bild = () => {
+      if (!halter.isConnected || lauf?.fahrt !== F) return weg();
+      requestAnimationFrame(bild); F.schritt();
+      const jetzt = performance.now();
+      bild3d?.male([{ t, x: F.x, z: F.z, w: F.w, v: F.v, lenk: F.lenk, schub: F.schub, stoss: F.stoss, gas: E.gas, bremst: E.rueck && F.v > .5 }]);
+      schreibe(platz, jetzt > F.start && st.d?.platz ? `Platz ${st.d.platz[t]}` : ''); schreibe(runde, `Runde ${Math.max(1, Math.min(RENNEN.runden, Math.floor(F.weg / RUNDE) + 1))} von ${RENNEN.runden} · ${Math.round(Math.abs(F.v) * 6)} km/h`);
+      schreibe(ansage, jetzt < F.start ? String(Math.ceil((F.start - jetzt) / 1000)) : jetzt < F.start + 900 ? 'Los!' : F.fertig ? 'Ziel!' : F.falsch ? 'Falsche Richtung!' : '');
+    };
     bild();
   }
 

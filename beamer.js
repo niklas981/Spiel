@@ -10,7 +10,7 @@ const TYPEN = {
   sortieren: ['Sortieren', 'Alle Teams sortieren am Handy. Bei Gleichstand gewinnt das schnellere Team.'],
   merken: ['Merkspiel', 'Prägt euch die Bestellung ein und tippt danach am Handy an, was dabei war.'],
   sprint: ['Sprint', 'Tippt zehn Sekunden lang so schnell ihr könnt auf euer Handy.'],
-  rennen: ['Autorennen', 'Tippt links oder rechts, um die Spur zu wechseln. Reifen bremsen euch aus, gelbe Pfeile geben Turbo.'],
+  rennen: ['Autorennen', 'Zwei Runden gegeneinander. Links lenkt ihr, rechts gebt ihr Gas oder fahrt rückwärts. Gelbe Pfeile geben Turbo, neben der Straße werdet ihr langsam.'],
   stoppuhr: ['Stoppuhr', 'Drückt nach genau 10 Sekunden auf Stopp. Die Uhr verschwindet nach drei Sekunden.'],
 };
 const DAUER = { schaetzen: 60, wahrfalsch: 60, sortieren: 75, merken: 45, sprint: 10, stoppuhr: 20, rennen: RENNEN.dauer };
@@ -134,7 +134,7 @@ function Beamer(root) {
     const q = S.cur;
     q.einsatz = Object.fromEntries(Object.entries(q.sub).map(([t, s]) => [t, s.wert]));
     q.lock = S.teams.map((_, i) => i).filter(i => !(i in q.einsatz));
-    Object.assign(q, { sub: {}, kurs: neueStrecke(), qid: zufall(6), ph: 'count', ende: Date.now() + 4000 });
+    Object.assign(q, { sub: {}, kurs: neueStrecke(), qid: zufall(6), ph: 'count', ende: Date.now() + 6000 });
     effekt.tick();
   }
   const fahrer = q => Object.keys(q.einsatz).map(Number);
@@ -151,21 +151,29 @@ function Beamer(root) {
     S.finaleFertig = true; q.ph = 'result'; q.lock = []; effekt.sieg();
   }
   // Zwischen zwei Meldungen eines Handys fährt das Auto am Beamer gleichmäßig weiter.
-  const gezeigt = {}; let standZeit = 0;
+  // Die 3D-Ansicht lebt außerhalb der übrigen Anzeige, damit sie nicht bei jeder Änderung neu entsteht.
+  let gezeigt = {}, standZeit = 0, bahn = null, bahnId = '';
   function zeichneRennen() {
     requestAnimationFrame(zeichneRennen);
-    const q = S.cur, c = $('canvas.bahn'); if (!c || !q?.final || !q.kurs) return;
-    const autos = fahrer(q).map(t => {
-      const z = q.sub[t], g = gezeigt[t] = gezeigt[t]?.id === q.qid ? gezeigt[t] : { id: q.qid, s: 0, spur: 1 };
-      const soll = !z ? 0 : z.fertig ? RENNEN.laenge : Math.min(RENNEN.laenge - 1, z.s + (z.v || 0) * Math.min(.6, (Date.now() - z.da) / 1000));
-      g.s += (Math.max(g.s, soll) - g.s) * .15; g.spur += ((z?.spur ?? 1) - g.spur) * .15;
-      return { t, s: g.s, spur: g.spur, farbe: FARBEN[t][1] };
-    });
-    rennbahn(c, q.kurs, autos);
+    const q = S.cur, laeuft = q?.final && ['count', 'run'].includes(q.ph) && S.ansicht === 'wand', platz = $('.bahn');
+    if (!laeuft || !platz) { if (bahnId) { bahn?.weg(); bahn = null; bahnId = ''; } return; }
+    if (bahnId !== q.qid) {
+      const id = bahnId = q.qid, halter = document.createElement('div'); bahn?.weg(); bahn = null; gezeigt = {}; halter.className = 'leinwand'; platz.append(halter);
+      Ansicht(halter, q.kurs, 'beamer', fahrer(q).map(t => ({ t, farbe: FARBEN[t][1], name: S.teams[t].name }))).then(b => { if (bahnId === id) { bahn = b; bahn.halter = halter; } else b.weg(); });
+    }
     if (Date.now() - standZeit > 400) {
       standZeit = Date.now();
-      $('.stand').innerHTML = vorn(q).map((t, i) => `<li style="--t:${FARBEN[t][1]};--s:${schrift(t)}"><b>${i + 1}.</b><span>${esc(S.teams[t].name)}</span><em>${q.sub[t]?.fertig ? sek(q.sub[t].zeit) : Math.round((q.sub[t]?.s || 0) / RENNEN.laenge * 100) + ' %'}</em></li>`).join('');
+      $('.stand').innerHTML = vorn(q).map((t, i) => { const z = q.sub[t], weg = z?.s || 0; return `<li style="--t:${FARBEN[t][1]};--s:${schrift(t)}"><b>${i + 1}.</b><span>${esc(S.teams[t].name)}</span><em>${z?.fertig ? sek(z.zeit) : `Runde ${Math.max(1, Math.min(RENNEN.runden, Math.floor(weg / RUNDE) + 1))}, ${Math.max(0, Math.round(weg / ZIELWEG * 100))} %`}</em></li>`; }).join('');
     }
+    if (!bahn) return;
+    if (bahn.halter.parentNode !== platz) platz.replaceChildren(bahn.halter);
+    bahn.male(fahrer(q).map(t => {
+      const z = q.sub[t], p0 = ort(0, (t - 2.5) * 1.9), g = gezeigt[t] ??= { ...p0 };
+      const vor = z && !z.fertig ? Math.min(.5, (Date.now() - z.da) / 1000) * z.v : 0, soll = z ? { x: z.x + Math.sin(z.w) * vor, z: z.z + Math.cos(z.w) * vor, w: z.w } : p0;
+      const k = Math.hypot(soll.x - g.x, soll.z - g.z) > 25 ? 1 : .16;
+      g.x += (soll.x - g.x) * k; g.z += (soll.z - g.z) * k; g.w += Math.atan2(Math.sin(soll.w - g.w), Math.cos(soll.w - g.w)) * k;
+      return { t, x: g.x, z: g.z, w: g.w, v: z && !z.fertig ? z.v : 0 };
+    }));
   }
 
   function auswerten() {
@@ -214,7 +222,7 @@ function Beamer(root) {
     ende: () => { S.ansicht = 'ende'; korrigieren = false; effekt.sieg(); },
     wand: () => { S.ansicht = 'wand'; },
     los: starten,
-    finale: () => { S.cur = { ...neu(0, 0), final: true, einsatz: {} }; korrigieren = false; effekt.sieg(); },
+    finale: () => { S.cur = { ...neu(0, 0), final: true, einsatz: {} }; korrigieren = false; effekt.sieg(); ladeDrei(); },
     rennen: rennenStarten,
     abbrechen: () => { stille(); S.cur = null; },
     hinweis: () => { S.cur.schritt++; effekt.tick(); },
@@ -268,9 +276,10 @@ function Beamer(root) {
       if (m.qid !== q.qid || q.sub[t]?.fertig) return;
       if (q.ph === 'setzen') { if (!Number.isInteger(w) || w < 0 || w > hoechstens(t)) return; q.sub[t] = { wert: w, fertig: true }; return male(); }
       if (q.ph !== 'run' || !(t in q.einsatz) || !Array.isArray(w) || !w.every(Number.isFinite)) return;
-      const alt = q.sub[t], da = Date.now(), s = Math.max(alt?.s || 0, Math.min(RENNEN.laenge, w[0]));
-      q.sub[t] = { s, spur: Math.max(0, Math.min(2, w[1])), da, v: alt ? Math.min(45, (s - alt.s) / Math.max(.05, (da - alt.da) / 1000)) : RENNEN.tempo };
-      if (m.fertig && s >= RENNEN.laenge && Number.isFinite(m.zeit) && m.zeit > 0) { Object.assign(q.sub[t], { fertig: true, zeit: Math.round(m.zeit) }); effekt.richtig(); senden(); }
+      if (w.length !== 5 || Math.abs(w[1]) > 150 || Math.abs(w[2]) > 100) return;
+      const s = Math.min(ZIELWEG, w[0]);
+      q.sub[t] = { s, x: w[1], z: w[2], w: w[3], v: Math.max(-10, Math.min(40, w[4])), da: Date.now() };
+      if (m.fertig && s >= ZIELWEG && Number.isFinite(m.zeit) && m.zeit > 0) { Object.assign(q.sub[t], { fertig: true, zeit: Math.round(m.zeit) }); effekt.richtig(); senden(); }
       return;
     }
     const q = S.cur; if (!q || q.ph !== 'run' || m.qid !== q.qid || q.sub[t]?.fertig) return;
@@ -339,13 +348,13 @@ function Beamer(root) {
       const id = q.qid, rnd = Math.random, spaeter = (ms, wert, fertig = true) => setTimeout(() => { if (S.cur === q) nimmWert(t, { qid: id, wert, fertig }); }, ms);
       if (q.ph === 'setzen') spaeter(1000 + rnd() * 5000, Math.round(hoechstens(t) * rnd() / 10) * 10);
       else if (q.final) {
-        let p = 0, z = 0; const v = 21 + rnd() * 7;
+        let p = 0, z = 0, tempo = 0; const v = 17 + rnd() * 5, seite = rnd() * 6;
         const id2 = setInterval(() => {
           if (S.cur !== q || q.ph !== 'run' || q.qid !== id) return clearInterval(id2);
-          p += v * (.6 + rnd() * .8) * .3; z += 300; const aus = p >= RENNEN.laenge;
-          nimmWert(t, { qid: id, wert: [Math.min(p, RENNEN.laenge), z % 1500 ? S.cur.sub[t]?.spur ?? 1 : rnd() * 3 | 0], fertig: aus, zeit: z - (p - RENNEN.laenge) / v * 1000 });
+          tempo += (v - tempo) * .12; p += tempo * .2; z += 200; const aus = p >= ZIELWEG, o = ort(p, Math.min(1, p / 40) * Math.sin(p / 45 + seite) * 2.6 + Math.max(0, 1 - p / 40) * (t - 2.5) * 1.9);
+          nimmWert(t, { qid: id, wert: [Math.min(p, ZIELWEG), o.x, o.z, o.w, tempo], fertig: aus, zeit: z });
           if (aus) clearInterval(id2);
-        }, 300);
+        }, 200);
       }
       else if (f.typ === 'schaetzen') spaeter(2000 + rnd() * 7000, Math.round(f.antwort * (.6 + rnd() * .8)));
       else if (f.typ === 'stoppuhr') { const w = Math.round(8800 + rnd() * 2400); spaeter(w, w); }
@@ -404,7 +413,7 @@ function Beamer(root) {
 
   function finalrunde(q) {
     const n = Object.keys(q.sub).length;
-    if (['count', 'run'].includes(q.ph)) return `<div class="rahmen"><div class="karte rennen"><canvas class="bahn"></canvas><div class="neben"><div class="etikett" style="--k:var(--licht)">Finale</div><ol class="stand"></ol></div>${q.ph === 'count' ? '<div class="riesig uhr"></div>' : ''}</div></div>`;
+    if (['count', 'run'].includes(q.ph)) return `<div class="rahmen"><div class="karte rennen"><div class="bahn"></div><div class="neben"><div class="etikett" style="--k:var(--licht)">Finale</div><ol class="stand"></ol></div>${q.ph === 'count' ? '<div class="riesig uhr"></div>' : ''}</div></div>`;
     const innen = q.ph === 'ready' ? `<h2 class="titel">${FINALE.titel}</h2><p>${TYPEN.rennen[1]}</p><p><b>Vorher setzt jedes Team geheim seine erspielten Punkte.</b> Die schnellere Hälfte gewinnt ihren Einsatz dazu, die anderen verlieren ihn.</p>`
       : q.ph === 'setzen' ? `<h2>Wie viel setzt ihr?</h2><p>Gebt euren Einsatz geheim am Handy ein. Ihr könnt höchstens eure erspielten Punkte setzen.</p><div class="antwort">${n} von 6 Teams ${n === 1 ? 'hat' : 'haben'} gesetzt</div>`
       : `<h2>So ging das Rennen aus</h2><ol class="rang">${q.rang.map(z => `<li style="--t:${FARBEN[z.t][1]};--s:${schrift(z.t)}"><b>${z.platz}.</b><span>${esc(S.teams[z.t].name)}</span><em>${esc(z.text)}</em><strong>${z.plus > 0 ? '+' + z.plus : z.plus < 0 ? '−' + -z.plus : '0'}</strong></li>`).join('')}</ol>`;
