@@ -24,7 +24,7 @@ function Handy(root, raum, kennung) {
 
   function male() {
     const weg = st && Date.now() - zuletzt > 9000;
-    const abg = st && ab[st.qid];
+    const abg = st && (ab[st.qid] || st.got?.includes(ich));
     const s = !st || weg ? 'warte' + online : ich < 0 ? 'wahl' + wahl + JSON.stringify(st.teams.map(t => [t[0], !!t[3]]))
       : [st.ph, st.qid, st.buzz, st.lock.includes(ich), !!abg, st.schritt, st.teams[ich][0]].join('|');
     if (s === schluessel) { const p = $('.pkt'); if (p && ich >= 0) p.textContent = st.teams[ich][1]; return; }
@@ -46,11 +46,23 @@ function Handy(root, raum, kennung) {
       case 'ready': return gross(esc(st.titel), 'Gleich geht es los.');
       case 'count': return gross('Achtung …', 'Finger bereit!');
       case 'zeigen': return gross('Gut merken!', 'Schaut auf den Beamer.');
-      case 'run': return abg ? gross('Abgegeben', 'Wartet auf die anderen Teams.') : spiel();
-      case 'result': return gross(mein?.plus ? `+${mein.plus} Punkte` : 'Vorbei', mein ? `Platz ${mein.platz}: ${esc(mein.text)}` : 'Von euch kam keine Antwort an.');
+      case 'setzen': return abg ? gross('Einsatz steht', 'Er bleibt geheim bis zum Schluss.') : setzen();
+      case 'folge': return st.lock.includes(ich) ? raus() : gross('Gut merken!', 'Die Farben leuchten auf dem Beamer.');
+      case 'runde': return st.lock.includes(ich) ? raus() : gross('Ihr seid noch dabei!', 'Gleich geht es weiter.');
+      case 'run': if (st.final && st.lock.includes(ich)) return raus(); return abg ? gross('Abgegeben', 'Wartet auf die anderen Teams.') : spiel();
+      case 'result': if (st.final && mein) return gross(mein.plus > 0 ? `+${mein.plus} Punkte` : mein.plus < 0 ? `−${-mein.plus} Punkte` : 'Keine Änderung', `${esc(mein.text)}. Ihr habt jetzt ${st.teams[ich][1]} Punkte.`); return gross(mein?.plus ? `+${mein.plus} Punkte` : 'Vorbei', mein ? `Platz ${mein.platz}: ${esc(mein.text)}` : 'Von euch kam keine Antwort an.');
       case 'end': return gross('Danke fürs Mitspielen!', 'Schaut auf den Beamer.');
       default: return gross('Verbunden', 'Sobald eine Frage läuft, erscheint hier euer Buzzer.');
     }
+  }
+
+  const raus = () => gross('Ausgeschieden', 'Feuert die anderen an!');
+  function setzen() {
+    const max = Math.max(MINDEST, st.teams[ich][1]);
+    huelle(`<form><h2>Euer geheimer Einsatz</h2><p>Zwischen 0 und ${max} Punkten</p><input id="tipp" inputmode="numeric" autocomplete="off" value="${Math.round(max / 20) * 10}" aria-label="Einsatz">
+      <div class="drei"><button type="button" data-e="0">Nichts</button><button type="button" data-e="${Math.round(max / 20) * 10}">Hälfte</button><button type="button" data-e="${max}">Alles</button></div><p class="hinweis" role="status"></p><button class="haupt">Einsatz abgeben</button></form>`);
+    root.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { $('input').value = b.dataset.e; });
+    senden($('form'), () => { const t = $('input').value.trim(), v = +t; /^\d+$/.test(t) && v <= max ? abgeben(v) : $('.hinweis').textContent = `Bitte eine ganze Zahl von 0 bis ${max}.`; });
   }
 
   // Per Klick und Enter statt per Formularversand, denn manche eingebetteten Ansichten sperren den.
@@ -87,7 +99,14 @@ function Handy(root, raum, kennung) {
     const d = st.d, qid = st.qid;
     if (lauf?.qid !== qid) lauf = { qid, start: performance.now() - (st.dauer - st.rest), taps: 0, wahl: [] };
     const L = lauf;
-    if (st.typ === 'schaetzen') {
+    if (st.typ === 'folge') {
+      huelle(`<p class="punkte" aria-live="polite"></p><div class="pads tippt">${PADS.map((p, i) => `<button data-p="${i}" style="--p:${p[1]}" aria-label="${p[0]}">${p[2]}</button>`).join('')}</div><div class="zwei klein2"><button class="zurueck">Letzte löschen</button><button class="haupt">Abgeben</button></div>`);
+      const zeige = () => { $('.punkte').innerHTML = Array.from({ length: d.anzahl }, (_, i) => { const p = PADS[L.wahl[i]]; return `<i ${p ? `style="background:${p[1]}"` : ''}>${p ? p[2] : ''}</i>`; }).join(''); $('.haupt').disabled = L.wahl.length !== d.anzahl; };
+      root.querySelectorAll('[data-p]').forEach(b => b.onpointerdown = e => { e.preventDefault(); if (L.wahl.length < d.anzahl) { L.wahl.push(+b.dataset.p); navigator.vibrate?.(20); zeige(); } });
+      $('.zurueck').onclick = () => { L.wahl.pop(); zeige(); };
+      $('.haupt').onclick = () => abgeben(L.wahl);
+      zeige();
+    } else if (st.typ === 'schaetzen') {
       huelle(`<form><h2>${esc(d.frage)}</h2><label for="tipp">Euer Tipp in ${esc(d.einheit)}</label><input id="tipp" inputmode="decimal" autocomplete="off" placeholder="0"><p class="hinweis" role="status"></p><button class="haupt">Tipp abgeben</button></form>`);
       senden($('form'), () => {
         const v = parseFloat($('input').value.replace(/[.\s](?=\d{3}(\D|$))/g, '').replace(',', '.'));

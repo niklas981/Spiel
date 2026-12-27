@@ -9,7 +9,7 @@
     app.innerHTML = `<button class="zart">Zurück</button><h1>Alle Fragen und Lösungen</h1>${KATEGORIEN.map(k => `<h2 style="--k:${k.farbe}">${k.name}</h2>${k.felder.map((f, i) => {
       const l = f.song ? `${f.song[0]}, ${f.song[1]} (${f.song[2]})` : f.songs ? f.songs.map(s => `${s[0]}, ${s[1]} (${s[2]})`).join(' → ') : f.liste ? f.liste.map(x => x.join(', ')).join(' → ') : f.saetze ? '' : f.dabei ? f.dabei.join(', ') : f.einheit ? `${zahl(f.antwort)} ${f.einheit}` : f.antwort || TYPEN[f.typ][1];
       return `<article><b>${PUNKTE[i]}</b><div><h3>${esc(f.titel || TYPEN[f.typ][0])}</h3>${f.frage ? `<p>${esc(f.frage)} ${f.bild || ''}</p>` : ''}${f.hinweise ? `<ol>${f.hinweise.map(h => `<li>${esc(h)}</li>`).join('')}</ol>` : ''}${f.saetze ? `<ol>${f.saetze.map(s => `<li>${esc(s[0])} <strong>${s[1] ? 'Wahr' : 'Falsch'}</strong>. ${esc(s[2] || '')}</li>`).join('')}</ol>` : ''}${l ? `<p><strong>${esc(l)}</strong></p>` : ''}</div></article>`;
-    }).join('')}`).join('')}`;
+    }).join('')}`).join('')}<h2 style="--k:var(--licht)">Finale</h2><article><b>★</b><div><h3>Farbfolge</h3><p>Jedes Team setzt geheim Punkte. ${TYPEN.folge[1]} Die Folgen werden jedes Mal neu ausgelost.</p></div></article>`;
     app.querySelector('button').onclick = start; scrollTo(0, 0);
   };
 

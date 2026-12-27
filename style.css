@@ -76,3 +76,10 @@ input{background:var(--creme);color:var(--tief);border:0;border-radius:10px;padd
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:1100px){.testet{padding-bottom:110px!important;height:auto!important}}
 @media(min-width:721px){.hinweise li{padding:.12em .9em}.hinweise{gap:.6vh}.aufbau section{gap:min(2vh,16px)}.aufbau h2{font-size:min(3.4vw,5.4vh)}.namen{gap:min(1vh,8px)}.namen input{padding:min(1.4vh,12px) 14px}.aufbau .mehr .zart{min-height:44px;padding:6px 16px}.aufbau{font-size:min(17px,2.3vh)}}
+/* Finale */
+.pads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.pads>*{background:var(--p);color:var(--tief);border-radius:22px;display:grid;place-items:center;font-style:normal}
+.pads.zeigt{width:min(100%,46vh);aspect-ratio:1;background:var(--tief);border-radius:30px;padding:14px;font-size:9vh}.pads.zeigt>*{opacity:.22}.pads.zeigt>.an{opacity:1;box-shadow:0 0 0 7px var(--creme)}
+.chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.chips span{background:var(--t);color:var(--s);border-radius:12px;padding:.35em .9em;font-weight:800}
+.pads.tippt{width:min(100%,52dvh);margin:0 auto;background:var(--tief);border-radius:28px;padding:12px}.pads.tippt button{aspect-ratio:1;font-size:44px;touch-action:none}.pads.tippt button:active{filter:brightness(1.35)}
+.punkte{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}.punkte i{width:30px;height:30px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;font-style:normal;color:var(--tief);font-size:14px}
+.zwei.klein2 button,.handy .drei button{min-height:52px;font:800 17px Figtree,sans-serif;border-radius:12px;background:var(--creme);color:var(--tief);box-shadow:0 4px 0 #0006}.zwei.klein2 .haupt{background:var(--licht)}.drei{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.handy .drei button{padding:0}

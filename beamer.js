@@ -10,6 +10,7 @@ const TYPEN = {
   sortieren: ['Sortieren', 'Alle Teams sortieren am Handy. Bei Gleichstand gewinnt das schnellere Team.'],
   merken: ['Merkspiel', 'Prägt euch die Bestellung ein und tippt danach am Handy an, was dabei war.'],
   sprint: ['Sprint', 'Tippt zehn Sekunden lang so schnell ihr könnt auf euer Handy.'],
+  folge: ['Farbfolge', 'Der Beamer zeigt eine Farbfolge, ihr tippt sie am Handy nach. Wer einen Fehler macht, ist raus. Jede Runde wird die Folge länger und schneller.'],
   stoppuhr: ['Stoppuhr', 'Drückt nach genau 10 Sekunden auf Stopp. Die Uhr verschwindet nach drei Sekunden.'],
 };
 const DAUER = { schaetzen: 60, wahrfalsch: 60, sortieren: 75, merken: 45, sprint: 10, stoppuhr: 20 };
@@ -23,10 +24,11 @@ function Beamer(root) {
   let ton = null, tonIndex = -1, melodieEnde = 0;
   const audios = {};
   // Nach einem Neuladen läuft ein begonnenes Minispiel nicht weiter, sondern beginnt mit der Erklärung.
-  if (S.cur && ['count', 'zeigen', 'run', 'open', 'buzzed'].includes(S.cur.ph)) S.cur = neu(S.cur.c, S.cur.r);
+  if (S.cur?.final) { if (['folge', 'run'].includes(S.cur.ph)) S.cur.ph = 'runde', S.cur.meldung = 'Die Runde wird wiederholt.'; }
+  else if (S.cur && ['count', 'zeigen', 'run', 'open', 'buzzed'].includes(S.cur.ph)) S.cur = neu(S.cur.c, S.cur.r);
 
   root.className = 'beamer';
-  const feld = (q = S.cur) => KATEGORIEN[q.c].felder[q.r];
+  const feld = (q = S.cur) => q.final ? FINALE : KATEGORIEN[q.c].felder[q.r];
   const verbunden = i => !!S.teams[i].cid && Date.now() - (gesehen[i] || 0) < 13000;
   const adresse = location.origin + location.pathname;
   const link = x => adresse + '?' + x + (LOKAL ? '&b=' + encodeURIComponent(LOKAL) : '');
@@ -101,12 +103,13 @@ function Beamer(root) {
 
   // ---------- Ablauf ----------
   function neu(c, r) { return { c, r, ph: 'ready', qid: zufall(6), lock: [], buzz: -1, sub: {}, schritt: 0, start: 0, ende: 0, folge: [], rang: null }; }
-  const merkeStand = () => { S.zurueck.push(JSON.stringify([S.teams.map(t => t.punkte), S.fertig])); if (S.zurueck.length > 30) S.zurueck.shift(); };
-  const punkte = () => PUNKTE[S.cur.r];
+  const merkeStand = () => { S.zurueck.push(JSON.stringify([S.teams.map(t => t.punkte), S.fertig, !!S.finaleFertig])); if (S.zurueck.length > 30) S.zurueck.shift(); };
+  const punkte = () => S.cur.final ? 0 : PUNKTE[S.cur.r];
   const istBuzzer = f => ['quiz', 'hinweise', 'pixel', 'song', 'melodie'].includes(f.typ);
 
   function starten() {
     const q = S.cur, f = feld();
+    if (q.final) { q.ph = 'setzen'; q.start = Date.now(); if (bots) starteBots(q, f); return; }
     if (istBuzzer(f)) {
       q.ph = 'open'; q.start = Date.now(); frageNeu = true;
       if (f.typ === 'song') spieleSong(0, f.song);
@@ -125,7 +128,46 @@ function Beamer(root) {
     if (['sprint', 'stoppuhr'].includes(f.typ)) effekt.los();
     if (bots) starteBots(q, f);
   }
+  // ---------- Finalrunde ----------
+  const hoechstens = t => Math.max(MINDEST, S.teams[t].punkte);
+  const dabei = q => S.teams.map((_, i) => i).filter(i => i in q.einsatz && !q.lock.includes(i));
+  const finaleVorbei = q => q.runde >= FINALE.runden.length || dabei(q).length < 2 && q.runde > 0;
+  function folgeZeigen() {
+    const q = S.cur;
+    if (q.ph === 'setzen') { q.einsatz = Object.fromEntries(Object.entries(q.sub).map(([t, s]) => [t, s.wert])); q.lock = S.teams.map((_, i) => i).filter(i => !(i in q.einsatz)); q.stufe = {}; }
+    const [n, takt] = FINALE.runden[q.runde];
+    q.reihe = []; while (q.reihe.length < n) { const x = Math.random() * 4 | 0; if (q.reihe.at(-1) !== x || q.reihe.at(-2) !== x) q.reihe.push(x); }
+    q.ph = 'folge'; q.qid = zufall(6); q.sub = {}; q.takt = takt; q.start = Date.now() + 1800; q.ende = q.start + n * takt + 300; padAn = -1;
+  }
+  function rundeAuswerten() {
+    const q = S.cur, da = dabei(q), gut = da.filter(t => q.sub[t]?.fertig && q.sub[t].wert.every((x, i) => x === q.reihe[i])), raus = da.filter(t => !gut.includes(t));
+    const namen = l => l.map(t => S.teams[t].name).join(', ').replace(/, ([^,]*)$/, ' und $1');
+    q.ph = 'runde';
+    if (!gut.length) { q.meldung = da.length > 1 ? 'Niemand hat es geschafft. Alle bleiben dabei, die Runde wird wiederholt.' : 'Das war nicht richtig.'; effekt.falsch(); return; }
+    gut.forEach(t => { q.stufe[t] = q.runde + 1; }); q.lock.push(...raus); q.runde++;
+    q.meldung = raus.length ? `Ausgeschieden: ${namen(raus)}` : 'Alle sind noch dabei!';
+    raus.length ? effekt.falsch() : effekt.richtig();
+  }
+  function finaleAufloesen() {
+    const q = S.cur, alle = Object.keys(q.einsatz).map(Number), st = t => q.stufe[t] || 0, halb = Math.ceil(alle.length / 2);
+    merkeStand();
+    q.rang = alle.map(t => ({ t, platz: 1 + alle.filter(x => st(x) > st(t)).length })).sort((a, b) => a.platz - b.platz || q.einsatz[b.t] - q.einsatz[a.t]).map(({ t, platz }) => {
+      const vorher = S.teams[t].punkte, e = q.einsatz[t];
+      S.teams[t].punkte = platz <= halb ? vorher + e : Math.min(vorher, Math.max(0, vorher - e));
+      return { t, platz, plus: S.teams[t].punkte - vorher, text: `${e} gesetzt, ${st(t)} ${st(t) === 1 ? 'Runde' : 'Runden'} geschafft` };
+    });
+    S.finaleFertig = true; q.ph = 'result'; q.lock = []; effekt.sieg();
+  }
+  let padAn = -1;
+  function pads() {
+    const q = S.cur, e = root.querySelectorAll('.pads.zeigt i'); if (!e.length) return;
+    const t = Date.now() - q.start, i = t < 0 ? -1 : t / q.takt | 0, an = i >= 0 && i < q.reihe.length && t % q.takt < q.takt * .7;
+    e.forEach((x, k) => x.classList.toggle('an', an && q.reihe[i] === k));
+    if (an && i !== padAn) { padAn = i; piep([330, 440, 554, 659][q.reihe[i]], 0, .3); }
+  }
+
   function auswerten() {
+    if (S.cur.final) return rundeAuswerten();
     const q = S.cur, f = feld(), liste = f.liste || f.songs;
     stille();
     const zeilen = Object.entries(q.sub).map(([t, s]) => {
@@ -165,11 +207,14 @@ function Beamer(root) {
   const TASTEN = {
     start: () => { S.ansicht = 'wand'; klang(); },
     aufbau: () => { S.ansicht = 'aufbau'; },
-    zurueck: () => { const z = S.zurueck.pop(); if (z) { const [p, f] = JSON.parse(z); p.forEach((x, i) => { S.teams[i].punkte = x; }); S.fertig = f; } },
+    zurueck: () => { const z = S.zurueck.pop(); if (z) { const [p, f, e] = JSON.parse(z); S.finaleFertig = e; p.forEach((x, i) => { S.teams[i].punkte = x; }); S.fertig = f; } },
     korrigieren: () => { korrigieren = !korrigieren; },
     ende: () => { S.ansicht = 'ende'; korrigieren = false; effekt.sieg(); },
     wand: () => { S.ansicht = 'wand'; },
     los: starten,
+    finale: () => { S.cur = { ...neu(0, 0), final: true, runde: 0, einsatz: {}, stufe: {} }; korrigieren = false; effekt.sieg(); },
+    folge: folgeZeigen,
+    finaleaus: finaleAufloesen,
     abbrechen: () => { stille(); S.cur = null; },
     hinweis: () => { S.cur.schritt++; effekt.tick(); },
     musik: () => { const f = feld(); f.typ === 'melodie' ? spieleMelodie(f) : spieleSong(0, f.song); },
@@ -181,23 +226,26 @@ function Beamer(root) {
       q.start += Date.now() - q.buzzZeit; q.buzz = -1; q.ph = 'open';
     },
     auswerten,
-    zu: () => { stille(); S.cur = null; if (Object.keys(S.fertig).length === 25) TASTEN.ende(); },
+    zu: () => { stille(); const war = S.cur.final; S.cur = null; if (war) TASTEN.ende(); },
   };
   function knoepfe() {
     const q = S.cur;
     if (S.ansicht === 'aufbau') return [['start', Object.keys(S.fertig).length ? 'Weiterspielen' : 'Show starten', 'haupt']];
+    const voll = Object.keys(S.fertig).length === 25;
     if (S.ansicht === 'ende') return [['wand', 'Zurück zur Wand', 'zart']];
-    if (!q) return [...(S.zurueck.length ? [['zurueck', 'Letzte Wertung zurücknehmen', 'zart']] : []), ['korrigieren', korrigieren ? 'Korrektur fertig' : 'Punkte korrigieren', 'zart'], ['ende', 'Siegerehrung', 'zart'], ['aufbau', 'Einstellungen', 'zart']];
+    if (!q) return [...(S.finaleFertig ? [] : [['finale', 'Finalrunde', voll ? 'haupt' : 'zart']]), ...(S.zurueck.length ? [['zurueck', 'Letzte Wertung zurücknehmen', 'zart']] : []), ['korrigieren', korrigieren ? 'Korrektur fertig' : 'Punkte korrigieren', 'zart'], ['ende', 'Siegerehrung', S.finaleFertig ? 'haupt' : 'zart'], ['aufbau', 'Einstellungen', 'zart']];
     const f = feld(), musik = f.typ === 'song' || f.typ === 'melodie';
     const spielt = f.typ === 'melodie' ? melodieEnde > Date.now() : tonIndex === 0;
     const mk = musik && (f.typ === 'melodie' || audios[f.song[0]]) ? [['musik', spielt ? 'Musik anhalten' : 'Musik abspielen', '']] : [];
     switch (q.ph) {
+      case 'setzen': return [...(Object.keys(q.sub).length ? [['folge', 'Einsätze schließen und starten', 'haupt']] : []), ['abbrechen', 'Zurück zur Wand', 'zart']];
+      case 'runde': return finaleVorbei(q) ? [['finaleaus', 'Einsätze auflösen', 'haupt']] : [['folge', q.runde ? 'Nächste Runde' : 'Runde wiederholen', 'haupt'], ['finaleaus', 'Finale beenden und auflösen', 'zart']];
       case 'ready': return [['los', 'Los geht’s', 'haupt'], ['abbrechen', 'Zurück zur Wand', 'zart']];
       case 'open': return [...(f.typ === 'hinweise' && q.schritt < f.hinweise.length - 1 ? [['hinweis', 'Nächster Hinweis', 'haupt']] : []), ...mk, ['aufloesen', 'Niemand weiß es', 'zart']];
       case 'buzzed': return [['richtig', 'Richtig', 'ja'], ['falsch', 'Falsch', 'nein']];
       case 'run': return [...(f.songs || []).flatMap((s, i) => { const k = q.folge[i]; return audios[f.songs[k][0]] ? [['song:' + i, (tonIndex === i ? 'Stopp ' : 'Song ') + 'ABCD'[i], tonIndex === i ? 'haupt' : '']] : []; }), ['auswerten', 'Jetzt auswerten', 'zart']];
       case 'solved': return [['zu', 'Zurück zur Wand', 'haupt'], ...mk];
-      case 'result': return [['zu', 'Zurück zur Wand', 'haupt']];
+      case 'result': return [['zu', q.final ? 'Zur Siegerehrung' : 'Zurück zur Wand', 'haupt']];
       default: return [];
     }
   }
@@ -215,6 +263,15 @@ function Beamer(root) {
 
   // ---------- Nachrichten ----------
   const nimmWert = (t, m) => {
+    if (S.cur?.final) {
+      const q = S.cur, w = m.wert;
+      if (m.qid !== q.qid || q.sub[t]) return;
+      if (q.ph === 'setzen') { if (!Number.isInteger(w) || w < 0 || w > hoechstens(t)) return; }
+      else if (q.ph !== 'run' || !dabei(q).includes(t) || !Array.isArray(w) || w.length !== q.reihe.length) return;
+      q.sub[t] = { wert: w, fertig: true }; male();
+      if (q.ph === 'run' && dabei(q).every(i => q.sub[i])) { const id = q.qid; setTimeout(() => { if (S.cur === q && q.qid === id && q.ph === 'run') { rundeAuswerten(); male(); } }, 700); }
+      return;
+    }
     const q = S.cur; if (!q || q.ph !== 'run' || m.qid !== q.qid || q.sub[t]?.fertig) return;
     const f = feld(), g = (f.liste || f.songs || f.saetze || f.dabei)?.length, w = m.wert;
     const zahlOk = typeof w === 'number' && Number.isFinite(w);
@@ -244,9 +301,10 @@ function Beamer(root) {
     if (m.k === 'wert') nimmWert(t, m);
   }, ok => { online = ok; senden(); aufbauStatus(); });
 
-  const stand = () => [S.ansicht, S.cur?.qid, S.cur?.ph, S.cur?.buzz, S.cur?.schritt, S.cur?.lock.length].join('|');
+  const stand = () => [S.ansicht, S.cur?.qid, S.cur?.ph, S.cur?.buzz, S.cur?.schritt, S.cur?.lock.length, S.cur?.runde, S.cur?.ph === 'setzen' ? '' : S.finaleFertig].join('|');
   function handyDaten(q, f) {
     if (q.ph !== 'run') return null;
+    if (q.final) return { anzahl: q.reihe.length };
     if (f.typ === 'schaetzen') return { frage: f.frage, einheit: f.einheit };
     if (f.typ === 'wahrfalsch') return { saetze: f.saetze.map(s => s[0]) };
     if (f.typ === 'sortieren') return { frage: f.frage, liste: q.folge.map((k, i) => f.songs ? 'Song ' + 'ABCD'[i] : f.liste[k][0]) };
@@ -259,13 +317,14 @@ function Beamer(root) {
     n++;
     netz.sende('s', { h: sitzung, n, teams: S.teams.map((t, i) => [t.name, t.punkte, t.cid && verbunden(i) ? t.cid : t.cid === null ? '' : t.cid, verbunden(i) ? 1 : 0]),
       ph: S.ansicht === 'ende' ? 'end' : S.ansicht === 'wand' && q ? q.ph : 'idle', qid: q?.qid, typ: f?.typ, titel: f && (f.titel || TYPEN[f.typ][0]), pts: q ? punkte() : 0,
-      lock: q?.lock || [], buzz: q?.buzz ?? -1, schritt: 0, d: q ? handyDaten(q, f) : null, dauer: q?.dauer, rest: q ? Math.max(0, q.ende - Date.now()) : 0, rang: q?.rang });
+      lock: q?.lock || [], got: q ? Object.keys(q.sub).filter(t => q.sub[t].fertig).map(Number) : [], runde: q?.runde, final: !!q?.final, buzz: q?.buzz ?? -1, schritt: 0, d: q ? handyDaten(q, f) : null, dauer: q?.dauer, rest: q ? Math.max(0, q.ende - Date.now()) : 0, rang: q?.rang });
     const spielend = S.ansicht === 'wand' && q;
     let ls = f ? loesung(f) : '';
+    if (q?.final) ls = ['folge', 'run'].includes(q.ph) ? q.reihe.map(x => PADS[x][0]).join(', ') : '';
     if (f?.songs && q.folge.length) ls = q.folge.map((k, i) => `${'ABCD'[i]}: ${f.songs[k].slice(0, 3).join(', ')}`).join(' · ');
-    netz.sende('m-' + S.key, { h: sitzung, n, stand: stand(), ort: spielend ? `${KATEGORIEN[q.c].name}, ${punkte()} Punkte` : 'Spielleitung',
+    netz.sende('m-' + S.key, { h: sitzung, n, stand: stand(), ort: spielend ? q.final ? 'Finalrunde' : `${KATEGORIEN[q.c].name}, ${punkte()} Punkte` : 'Spielleitung',
       titel: spielend ? f.titel || TYPEN[f.typ][0] : { aufbau: 'Vor der Show', wand: 'Feld auswählen', ende: 'Siegerehrung' }[S.ansicht],
-      frage: spielend ? f.typ === 'hinweise' && q.ph !== 'ready' ? f.hinweise[q.schritt] : f.frage || TYPEN[f.typ][1] : '', loesung: spielend ? ls : '',
+      frage: spielend ? q.ph === 'setzen' ? `${Object.keys(q.sub).length} Teams haben gesetzt.` : q.ph === 'runde' ? q.meldung : f.typ === 'hinweise' && q.ph !== 'ready' ? f.hinweise[q.schritt] : f.frage || TYPEN[f.typ][1] : '', loesung: spielend ? ls : '',
       dran: q?.ph === 'buzzed' ? `${S.teams[q.buzz].name} antwortet` : '', knoepfe: knoepfe(), wand: S.ansicht === 'wand' && !q ? Object.keys(S.fertig) : null });
   }
 
@@ -273,9 +332,11 @@ function Beamer(root) {
   function starteBots(q, f) {
     const ich = testTeam();
     S.teams.forEach((_, t) => {
-      if (t === ich || verbunden(t)) return;
-      const rnd = Math.random, spaeter = (ms, wert, fertig = true) => setTimeout(() => { if (S.cur === q) nimmWert(t, { qid: q.qid, wert, fertig }); }, ms);
-      if (f.typ === 'schaetzen') spaeter(2000 + rnd() * 7000, Math.round(f.antwort * (.6 + rnd() * .8)));
+      if (t === ich || verbunden(t) || q.final && q.ph === 'run' && !dabei(q).includes(t)) return;
+      const id = q.qid, rnd = Math.random, spaeter = (ms, wert, fertig = true) => setTimeout(() => { if (S.cur === q) nimmWert(t, { qid: id, wert, fertig }); }, ms);
+      if (q.ph === 'setzen') spaeter(1000 + rnd() * 5000, Math.round(hoechstens(t) * rnd() / 10) * 10);
+      else if (q.final) spaeter(3000 + rnd() * 5000, q.reihe.map((x, i) => i === 1 && rnd() < .12 + q.runde * .06 ? (x + 1) % 4 : x));
+      else if (f.typ === 'schaetzen') spaeter(2000 + rnd() * 7000, Math.round(f.antwort * (.6 + rnd() * .8)));
       else if (f.typ === 'stoppuhr') { const w = Math.round(8800 + rnd() * 2400); spaeter(w, w); }
       else if (f.typ === 'sprint') { const v = 5 + rnd() * 2.5; for (let i = 1; i < 25; i++) spaeter(i * 400, Math.round(v * i * .4), false); spaeter(10000, Math.round(v * 10)); }
       else if (f.typ === 'wahrfalsch') spaeter(5000 + rnd() * 9000, f.saetze.map(s => rnd() < .7 ? s[1] : !s[1]));
@@ -308,7 +369,7 @@ function Beamer(root) {
     const max = Math.max(...S.teams.map(t => t.punkte));
     $('.teams').innerHTML = S.teams.map((t, i) => {
       const k = q?.buzz === i && ['buzzed', 'solved'].includes(q.ph) ? 'dran' : q?.lock.includes(i) ? 'gesperrt' : q?.sub[i]?.fertig ? 'fertig' : '';
-      const innen = `<span>${esc(t.name)}</span><b>${t.punkte}</b>${q?.sub[i]?.fertig && q.ph === 'run' ? '<small>abgegeben</small>' : ''}`;
+      const innen = `<span>${esc(t.name)}</span><b>${t.punkte}</b>${q?.sub[i]?.fertig && ['run', 'setzen'].includes(q.ph) ? '<small>abgegeben</small>' : ''}`;
       const stil = `style="--t:${FARBEN[i][1]};--s:${schrift(i)}"`;
       return korrigieren ? `<div class="team" ${stil}>${innen}<div class="pm"><button data-t="${i}" data-d="-10" aria-label="10 Punkte abziehen">−10</button><button data-t="${i}" data-d="10" aria-label="10 Punkte dazu">+10</button></div></div>`
         : `<button class="team ${k} ${max > 0 && t.punkte === max ? 'fuehrt' : ''}" data-t="${i}" ${stil} aria-label="${esc(t.name)}, ${t.punkte} Punkte${q?.ph === 'open' ? ', Buzzer auslösen' : ''}">${innen}<i class="${verbunden(i) ? 'an' : ''}" title="${verbunden(i) ? 'Handy verbunden' : 'Kein Handy'}"></i></button>`;
@@ -330,7 +391,24 @@ function Beamer(root) {
       <ol start="4">${l.slice(3).map(t => `<li value="${t.platz}"><b>${esc(t.name)}</b> ${t.punkte} Punkte</li>`).join('')}</ol>`;
   }
 
+  function finalrunde(q) {
+    const felder = z => `<div class="pads ${z}">${PADS.map(p => `<i style="--p:${p[1]}">${p[2]}</i>`).join('')}</div>`;
+    const kopf = `<div class="etikett" style="--k:var(--licht)">Finale${['folge', 'run'].includes(q.ph) ? ` <b>Runde ${q.runde + 1}</b>` : ''}</div>`;
+    const chips = l => `<div class="chips">${l.map(t => `<span style="--t:${FARBEN[t][1]};--s:${schrift(t)}">${esc(S.teams[t].name)}</span>`).join('')}</div>`;
+    const da = dabei(q);
+    const innen = {
+      ready: () => `<h2 class="titel">Farbfolge</h2><p>${TYPEN.folge[1]}</p><p><b>Vorher setzt jedes Team geheim seine Punkte.</b> Die bessere Hälfte gewinnt ihren Einsatz dazu, die anderen verlieren ihn.</p>`,
+      setzen: () => `<h2>Wie viel setzt ihr?</h2><p>Gebt euren Einsatz geheim am Handy ein. Ihr könnt höchstens so viel setzen, wie ihr Punkte habt. Bis ${MINDEST} darf jedes Team setzen.</p><div class="antwort">${Object.keys(q.sub).length} von 6 Teams haben gesetzt</div>`,
+      folge: () => `<h2>Merkt euch die ${q.reihe.length} Farben</h2>${felder('zeigt')}`,
+      run: () => `<h2>Tippt die ${q.reihe.length} Farben nach!</h2><div class="uhr" role="timer"></div>${chips(da)}`,
+      runde: () => `<h2>${esc(q.meldung)}</h2>${da.length ? `<p>${finaleVorbei(q) ? da.length === 1 ? 'Übrig geblieben ist' : 'Bis zum Schluss dabei' : 'Noch im Finale'}</p>${chips(da)}` : ''}`,
+      result: () => `<h2>So hat sich der Einsatz gelohnt</h2><ol class="rang">${q.rang.map(z => `<li style="--t:${FARBEN[z.t][1]};--s:${schrift(z.t)}"><b>${z.platz}.</b><span>${esc(S.teams[z.t].name)}</span><em>${esc(z.text)}</em><strong>${z.plus > 0 ? '+' + z.plus : z.plus < 0 ? '−' + -z.plus : '0'}</strong></li>`).join('')}</ol>`,
+    }[q.ph]();
+    return `<div class="rahmen"><div class="karte">${kopf}${innen}</div></div>`;
+  }
+
   function frage(q, f) {
+    if (q.final) return finalrunde(q);
     const k = KATEGORIEN[q.c], [art, regel] = TYPEN[f.typ];
     const kopf = `<div class="etikett" style="--k:${k.farbe}">${k.name} <b>${punkte()}</b></div>`;
     const uhr = '<div class="uhr" role="timer"></div>';
@@ -391,6 +469,7 @@ function Beamer(root) {
   function tick() {
     const q = S.cur; if (!q || S.ansicht !== 'wand') return;
     const f = feld(), jetzt = Date.now();
+    if (q.ph === 'folge') { pads(); if (jetzt > q.ende) { q.ph = 'run'; q.dauer = (12 + q.reihe.length * 1.5) * 1000; q.start = jetzt; q.ende = jetzt + q.dauer; effekt.los(); if (bots) starteBots(q, f); male(); } return; }
     if (['count', 'zeigen', 'run'].includes(q.ph)) {
       const rest = Math.ceil((q.ende - jetzt) / 1000), u = $('.uhr');
       if (u) u.textContent = Math.max(0, rest);
@@ -421,7 +500,7 @@ function Beamer(root) {
       if ($('#leitung')) $('#leitung').onclick = () => { leitungsQR = !leitungsQR; $('.leitungsqr').innerHTML = leitungsQR ? `<div class="qrbild klein">${qr(link('m=' + S.raum + '-' + S.key))}</div><p>Nur für dich: Dieses Handy zeigt alle Lösungen und steuert die Show.</p>` : ''; };
       const neuB = $('#neu'); neuB.onclick = () => {
         if (!neuB.dataset.sicher) { neuB.dataset.sicher = 1; neuB.textContent = 'Wirklich alle Punkte löschen?'; setTimeout(() => { delete neuB.dataset.sicher; neuB.textContent = 'Neues Spiel'; }, 4000); return; }
-        S.teams.forEach(t => { t.punkte = 0; }); S.fertig = {}; S.zurueck = []; S.cur = null; stille(); neuB.textContent = 'Alles auf null'; male();
+        S.teams.forEach(t => { t.punkte = 0; }); S.fertig = {}; S.finaleFertig = false; S.zurueck = []; S.cur = null; stille(); neuB.textContent = 'Alles auf null'; male();
       };
     }
     aufbauStatus();
