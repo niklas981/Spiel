@@ -11,7 +11,8 @@ const SYMBOLE = {
   korrigieren: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/><path d="M14.500 6l3.500 3.500"/></svg>',
   aufbau: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke-width="3.4" stroke-linecap="butt" stroke-dasharray="3.6 3.4686"/><circle cx="12" cy="12" r="6.6"/><circle cx="12" cy="12" r="2.4"/></svg>',
 };
-// Teamhandys bekommen weder die Spielwand noch die Lösungen zu sehen.
+// Gemeinsamer Treffpunkt aller Geräte, die denselben Link öffnen.
+const LOBBY = 'lobby-' + (location.host + location.pathname.replace(/index\.html$/, '')).toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const KLEIN = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

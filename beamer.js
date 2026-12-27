@@ -302,6 +302,8 @@ function Beamer(root) {
     if (m.k === 'wert') nimmWert(t, m);
   }, ok => { online = ok; senden(); aufbauStatus(); });
 
+  if (!VORSCHAU) { const lobby = Netz(LOBBY, 'l', m => { if (m.k === 'wer') lobby.sende('l', { k: 'da', raum: S.raum }, 1); }); }
+
   const stand = () => [S.ansicht, S.cur?.qid, S.cur?.ph, S.cur?.buzz, S.cur?.schritt, S.cur?.lock.length, S.finaleFertig].join('|');
   function handyDaten(q, f) {
     if (q.final) return ['count', 'run'].includes(q.ph) ? { kurs: q.kurs, s: S.teams.map((_, i) => q.sub[i]?.s || 0), platz: S.teams.map((_, i) => vorn(q).indexOf(i) + 1) } : null;
@@ -495,7 +497,7 @@ function Beamer(root) {
     if (!b.classList.contains('aufbau')) {
       b.className = 'buehne aufbau';
       b.innerHTML = `<section class="qr">${VORSCHAU ? '<h2>So testest du die Show</h2><p>Das hier ist eine Vorschau. Öffne das Testhandy, wähle ein Team und starte die Show. Die übrigen fünf Teams spielt der Computer in den Minispielen.</p><p>Bei Buzzerfragen kannst du auch unten auf eine Teamkarte tippen, als hätte dieses Team gebuzzert.</p><button id="test" class="haupt">Testhandy öffnen</button>'
-        : `<h2>Handys verbinden</h2><div class="qrbild">${qr(link('r=' + S.raum))}</div><p>Ein Handy pro Team scannt den Code. Oder ihr öffnet ${esc(adresse.replace(/^https?:\/\//, ''))} und gebt <b>${S.raum}</b> ein.</p>`}</section>
+        : `<h2>Handys verbinden</h2><div class="qrbild">${qr(link('r=' + S.raum))}</div><p>Ein Handy pro Team scannt den Code oder öffnet <b>${esc(adresse.replace(/^https?:\/\//, ''))}</b>.</p>`}</section>
         <section><h2>Teams</h2><div class="namen">${S.teams.map((t, i) => `<label style="--t:${FARBEN[i][1]}"><i></i><input id="team${i}" maxlength="18" value="${esc(t.name)}" aria-label="Name von Team ${FARBEN[i][0]}"><span></span></label>`).join('')}</div>
         <p class="netz" role="status"></p><p class="musik" role="status"></p>
         <div class="mehr">${VORSCHAU ? '' : '<button id="leitung" class="zart">Handy der Spielleitung verbinden</button><button id="test" class="zart">Testhandy öffnen</button>'}<button id="neu" class="zart">Neues Spiel</button></div><div class="leitungsqr"></div></section>`;
